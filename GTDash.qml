@@ -1107,9 +1107,9 @@ Item {
         Column {
             anchors.centerIn: parent; spacing: 0
             Text { text: "RACE"; anchors.horizontalCenter: parent.horizontalCenter
-                   color: root.tRace ? "#ff6666" : "#9fb2d0"; font.bold: true; font.pixelSize: 13 }
+                   color: root.tRace ? "#ff6666" : "#9fb2d0"; font.family: root.menuFont; font.bold: true; font.pixelSize: 13 }
             Text { text: "MODE"; anchors.horizontalCenter: parent.horizontalCenter
-                   color: root.tRace ? "#ff6666" : "#9fb2d0"; font.pixelSize: 8 }
+                   color: root.tRace ? "#ff6666" : "#9fb2d0"; font.family: root.menuFont; font.pixelSize: 8 }
         }
     }
 
@@ -1121,9 +1121,9 @@ Item {
         Column {
             anchors.centerIn: parent; spacing: 0
             Text { text: "SPORT"; anchors.horizontalCenter: parent.horizontalCenter
-                   color: root.tSport ? "#ffc24d" : "#9fb2d0"; font.bold: true; font.pixelSize: 13 }
+                   color: root.tSport ? "#ffc24d" : "#9fb2d0"; font.family: root.menuFont; font.bold: true; font.pixelSize: 13 }
             Text { text: "MODE"; anchors.horizontalCenter: parent.horizontalCenter
-                   color: root.tSport ? "#ffc24d" : "#9fb2d0"; font.pixelSize: 8 }
+                   color: root.tSport ? "#ffc24d" : "#9fb2d0"; font.family: root.menuFont; font.pixelSize: 8 }
         }
     }
 
