@@ -425,7 +425,31 @@ Item {
     readonly property real fuelVel: Math.max(8.0, 75.0 - (fuelDamp - 1) * 8.0)   // %/sec for damp 1..9
     property real fuelDisplay: 0
     Behavior on fuelDisplay { SmoothedAnimation { velocity: root.fuelVel } }
-    onFuelChanged: fuelDisplay = fuel
+    // ---- trimmed-mean (median-window) fuel filter --------------------------
+    //  Ring buffer of raw samples, sorted each tick; only the CENTER slice is
+    //  averaged, so slosh spikes/dropouts sort to the ends and get discarded
+    //  (no matching opposite transient needed to cancel them). fuelDamp sets the
+    //  window: 0 = raw/off, 1 -> 6 samples (~1.5s) ... 9 -> 30 (~7.5s). The
+    //  filtered value feeds the smooth glide above.
+    property var  fuelBuf: []
+    readonly property int fuelWin: (fuelDamp <= 0) ? 1 : (3 + fuelDamp * 3)
+    property real fuelFiltered: 0
+    function fuelSampleTick() {
+        if (fuelDamp <= 0) return;                             // raw mode: filter idle
+        var b = root.fuelBuf;
+        b.push(root.fuel);
+        while (b.length > root.fuelWin) b.shift();
+        root.fuelBuf = b;
+        var n = b.length;
+        var a = b.slice().sort(function(x, y){ return x - y; });
+        var center = Math.max(1, Math.round(n * 0.4));   // keep ~40% of the window
+        var trim = Math.floor((n - center) / 2);         // drop the low/high ends
+        var sum = 0, cnt = 0;
+        for (var i = trim; i < n - trim; i++) { sum += a[i]; cnt++; }
+        root.fuelFiltered = cnt > 0 ? sum / cnt : a[Math.floor(n / 2)];
+    }
+    Timer { interval: 250; repeat: true; running: root.fuelDamp > 0; onTriggered: root.fuelSampleTick() }
+    onFuelFilteredChanged: fuelDisplay = fuelFiltered
     readonly property real fuelLevel: (fuelDamp <= 0) ? fuel : fuelDisplay
     // fuel bar fill fraction — follows the self-test sweep, else the live level
     readonly property real fuelBarFrac: selfTest ? (sweepFrac * (1 - settle) + (fuelLevel / 100) * settle) : fuelLevel / 100
@@ -1296,6 +1320,7 @@ Item {
         if (!loadConfig())
             saveConfig();
         fuelDisplay = fuel;   // start the damped bar at the live level (no boot sweep)
+        fuelFiltered = fuel;   // seed the trimmed-mean filter
         oilPressShown = oilpress;   // start oil pressure at live (boot self-test owns the boot sweep)
         bootSweep.start();    // power-on self-test sweep
     }
