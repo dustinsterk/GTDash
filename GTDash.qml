@@ -235,7 +235,7 @@ Item {
 
     // --- units ---
     property int  speedunits: 0        // 0 = km/h, 1 = mph
-    property int  distunits:  0        // 0 = km,   1 = miles (odometer + trip)
+    property int  distunits:  2        // 0 = km, 1 = miles, 2 = AUTO (follow speed) — ODO + trip
     property int  tempunits:  0        // coolant 0 = °C, 1 = °F
 
     // --- bar-gauge ranges ---
@@ -534,8 +534,9 @@ Item {
     }
 
     // odo/trip distance conversion (km native -> selected unit)
-    readonly property real distFactor: (distunits === 0) ? 1.0 : 0.621371
-    readonly property string distUnit: (distunits === 0) ? " km" : " mi"
+    readonly property int distUnitsEff: (distunits === 2) ? speedunits : distunits   // AUTO (2) follows the speed unit
+    readonly property real distFactor: (distUnitsEff === 0) ? 1.0 : 0.621371
+    readonly property string distUnit: (distUnitsEff === 0) ? " km" : " mi"
 
     // =======================================================================
     //  THE GAUGE — split into a STATIC background layer (repainted only when a
@@ -936,12 +937,12 @@ Item {
         // ===== odo / trip: lower-right normally; when the mode buttons are
         //       hidden, move up into the freed button space (right-aligned) =====
         Text {
-            text: "ODO " + Math.round(root.odometer * root.distFactor) + root.distUnit
+            text: "ODO " + Math.floor(root.odometer * root.distFactor) + root.distUnit
             color: "#c9d6ee"; font.family: root.menuFont; font.bold: true; font.pixelSize: 13
             x: 760 - width; y: (root.showModeButtons ? 457 : 424) - height / 2 - 1
         }
         Text {
-            text: "TRIP " + Math.round(root.tripmeter * root.distFactor) + root.distUnit
+            text: "TRIP " + Math.floor(root.tripmeter * root.distFactor) + root.distUnit
             color: "#c9d6ee"; font.family: root.menuFont; font.bold: true; font.pixelSize: 13
             x: 760 - width; y: (root.showModeButtons ? 471 : 438) - height / 2 - 1
         }
@@ -1406,7 +1407,7 @@ Item {
         case "rdamp": return "Needle smoothing (1 = sharp \u2192 10 = smooth).";
         case "red": case "green": case "blue": return "Accent colour (0-255) for the sweep and highlights.";
         case "speed": return "Units for speed, odometer and trip.";
-        case "dist": return "Distance units for ODO / TRIP.";
+        case "dist": return "ODO / TRIP units; AUTO follows the speed unit.";
         case "chi": return "Coolant warns above this temperature.";
         case "clo": return "Coolant shown cold below this temperature.";
         case "cun": return "Coolant temperature units.";
@@ -1453,7 +1454,7 @@ Item {
         case "green":  root.green        = clamp(root.green      + dir * 5,    0,    255);   break;
         case "blue":   root.blue         = clamp(root.blue       + dir * 5,    0,    255);   break;
         case "speed":  root.speedunits   = (root.speedunits === 0) ? 1 : 0;   break;
-        case "dist":   root.distunits    = (root.distunits  === 0) ? 1 : 0;   break;
+        case "dist":   root.distunits    = ((root.distunits + dir) % 3 + 3) % 3;   break;
         case "chi":    root.coolantHigh  = clamp(root.coolantHigh + dir * (root.tempunits === 1 ? 5/9 : 1), 60, 150);  break;
         case "clo":    root.coolantLow   = clamp(root.coolantLow  + dir * (root.tempunits === 1 ? 5/9 : 1), 0,  140);  break;
         case "cun":    root.tempunits    = ((root.tempunits + dir) % 3 + 3) % 3;    break;
@@ -1501,7 +1502,7 @@ Item {
         case "green":  return String(root.green);
         case "blue":   return String(root.blue);
         case "speed":  return root.speedunits === 0 ? "KM/H" : "MPH";
-        case "dist":   return root.distunits  === 0 ? "KM" : "MI";
+        case "dist":   return root.distunits === 0 ? "KM" : (root.distunits === 1 ? "MI" : "AUTO");
         case "chi":    return (root.tempunits === 1 ? Math.round(root.coolantHigh * 9/5 + 32) : Math.round(root.coolantHigh)) + "\u00B0";
         case "clo":    return (root.tempunits === 1 ? Math.round(root.coolantLow  * 9/5 + 32) : Math.round(root.coolantLow))  + "\u00B0";
         case "cun":    return root.tempunits === 0 ? "\u00B0C" : root.tempunits === 1 ? "\u00B0F" : "OFF";
