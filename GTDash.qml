@@ -126,20 +126,8 @@ Item {
     property int  gearpos:   d ? d.geardata         : 0
     property real watertemp: d ? d.watertempdata    : 0      // °C
     property real fuel:      d ? d.fueldata         : 0      // 0..100 %
-    // ODO / TRIP are polled, not bound: on the IC7 these channels can update
-    // without emitting a change signal, which freezes a plain binding on a stale
-    // value (the MissionS ODO problem). readDistances() re-reads them each tick
-    // with a NaN + change guard. Raw channels are tenths of km.
-    property real odoRaw:  0
-    property real tripRaw: 0
-    function readDistances() {
-        if (!d) return;
-        var o = Number(d.odometer0data);    if (!isNaN(o) && o !== root.odoRaw)  root.odoRaw  = o;
-        var t = Number(d.tripmileage0data); if (!isNaN(t) && t !== root.tripRaw) root.tripRaw = t;
-    }
-    Timer { interval: 250; repeat: true; running: true; onTriggered: root.readDistances() }
-    readonly property real odometer:  odoRaw  / 10   // km
-    readonly property real tripmeter: tripRaw / 10   // km
+    property real odometer:  d ? (d.odometer0data    / 10) : 0   // km
+    property real tripmeter: d ? (d.tripmileage0data / 10) : 0   // km (real so TRIP shows a decimal)
     property int  inputs:    d ? d.inputsdata       : 0
     // ECU ASCII status text over CAN (e.g. "TPMS Fault", "Slip %"). Host may send
     // it as a string or a NUL-terminated byte array; decode both. The raw read is
@@ -1325,7 +1313,6 @@ Item {
     // First run: if no config is found, write the current defaults so the file
     // exists (FileIO does not create it on a read).
     Component.onCompleted: {
-        readDistances();   // seed ODO/TRIP from the live channels
         // Tell the host firmware that warnings are handled locally, so it does
         // NOT draw its own warning-light bar over the dash. Hardware-only flag
         // (the property is absent in the desktop sim), so the write is guarded.
