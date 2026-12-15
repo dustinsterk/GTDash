@@ -331,6 +331,65 @@ Item {
     // --- display ---
     property int  nightlight: 0        // 0..100 night dimmer (0 = off)
 
+    // --- TIRES (TPMS, IC7 firmware 6.03+) -----------------------------------
+    //  The IC7 app provides a global "tpms" object from 6.03. Older firmware has no
+    //  such object, so it is looked up safely: tp is null there and every tire
+    //  reading falls back to "--". Tire order 0 FL, 1 FR, 2 RL, 3 RR.
+    //  pressures[] are kPa gauge (-1 = no value yet), temperatures[] are deg C.
+    //  The TIRES card takes over one corner gauge slot, like the PEAK card.
+    property var tp: (typeof tpms !== 'undefined') ? tpms : null
+    readonly property bool tpmsAvail: tp !== null && tp !== undefined
+    readonly property bool tpmsLive:  tpmsAvail && tp.source !== "off"
+    property int tireShow:       2     // 0 = OFF, 1 = ON, 2 = AUTO (only when TPMS data exists)
+    property int tirePosition:   3     // slot: 1=top-left 2=top-right 3=bottom-left 4=bottom-right
+    property int tirePressUnits: 0     // 0 = PSI, 1 = BAR
+    property int tireTempUnits:  0     // 0 = deg C, 1 = deg F
+    property int tireTempCold:  40     // deg C: tire shows the accent colour (cold) below this
+    property int tireTempHot:   90     // deg C: orange (hot) above this; green in between
+    readonly property bool showTires: tireShow === 1 || (tireShow === 2 && tpmsLive)
+    readonly property real tireX: (tirePosition === 2 || tirePosition === 4) ? 612 : 12
+    readonly property real tireY: (tirePosition === 1 || tirePosition === 2) ? 96  : 214
+    readonly property bool tireAtOilPress: showTires && tirePosition === 1
+    readonly property bool tireAtAfr:      showTires && tirePosition === 2
+    readonly property bool tireAtOilTemp:  showTires && tirePosition === 3
+    readonly property bool tireAtCoolant:  showTires && tirePosition === 4
+    function tireOccupies(k) {
+        return (k === "oilpress" && tireAtOilPress) || (k === "afr"     && tireAtAfr)
+            || (k === "oiltemp"  && tireAtOilTemp)  || (k === "coolant" && tireAtCoolant);
+    }
+    // TIRES and PEAK in the same slot: TIRES wins (the menu skips taken slots)
+    readonly property bool peakBlockedByTires: showTires && showPeak && tirePosition === peakGaugePosition
+    readonly property color tireColOk:  "#00e640"
+    readonly property color tireColHot: "#ff8800"
+    function tireArr(name, i, def) {
+        if (!root.tpmsAvail) return def;
+        var a = root.tp[name];
+        return (a && a.length > i && a[i] !== undefined) ? a[i] : def;
+    }
+    function tireTempBand(i) {    // -1 cold, 0 in window, 1 hot
+        var c = tireArr("temperatures", i, 0);
+        return c < root.tireTempCold ? -1 : (c > root.tireTempHot ? 1 : 0);
+    }
+    function tirePressText(i) {
+        var kpa = tireArr("pressures", i, -1);
+        if (!root.tpmsLive || kpa < 0) return "--";
+        return root.tirePressUnits === 1 ? (kpa / 100).toFixed(2) : (kpa * 0.145038).toFixed(1);
+    }
+    function tireTempText(i) {
+        if (!root.tpmsLive || tireArr("pressures", i, -1) < 0 || tireArr("statuses", i, 0) === 0) return "";
+        var c = tireArr("temperatures", i, 0);
+        return Math.round(root.tireTempUnits === 1 ? (c * 9/5 + 32) : c) + (root.tireTempUnits === 1 ? "\u00B0F" : "\u00B0C");
+    }
+    function fmtTireTemp(c) {
+        return Math.round(root.tireTempUnits === 1 ? (c * 9/5 + 32) : c) + (root.tireTempUnits === 1 ? "\u00B0F" : "\u00B0C");
+    }
+    // next free slot for a card, skipping the slot the other card is using
+    function nextSlot(cur, dir, taken) {
+        var v = cur;
+        for (var n = 0; n < 4; n++) { v = ((v - 1 + dir) % 4 + 4) % 4 + 1; if (v !== taken) return v; }
+        return cur;
+    }
+
     // accent colour assembled from the RGB scheme (CSS hex for the Canvas)
     function hx(n) { n = Math.max(0, Math.min(255, Math.round(n))); var s = n.toString(16); return (s.length < 2 ? "0" : "") + s; }
     readonly property string accent: "#" + hx(red) + hx(green) + hx(blue)
@@ -557,6 +616,8 @@ Item {
     onSelfTestChanged:      bg.requestPaint()
     onShowPeakGaugeChanged:     bg.requestPaint()
     onPeakGaugePositionChanged: bg.requestPaint()
+    onShowTiresChanged:         bg.requestPaint()
+    onTirePositionChanged:      bg.requestPaint()
 
     property bool blinkOn: true          // moved to root (was inside dashView)
 
@@ -592,10 +653,10 @@ Item {
             drawTachStatic(ctx);     // bezel + baseline ticks
             drawCentreStatic(ctx);   // inner disc + gear pill + divider
             drawTachNumbers(ctx);    // 1k scale labels (on top of the disc)
-            if (root.showOilPress || root.peakAtOilPress || root.selfTest) box(ctx, 12,  96, 176, 104);   // side boxes (hidden when
-            if (root.showOilTemp  || root.peakAtOilTemp  || root.selfTest) box(ctx, 12, 214, 176, 104);   // their unit is OFF); a slot
-            if (root.showAfr      || root.peakAtAfr      || root.selfTest) box(ctx, 612, 96, 176, 104);   // also keeps its box when the
-            if (root.showCoolant  || root.peakAtCoolant  || root.selfTest) box(ctx, 612, 214, 176, 104);  // PEAK card occupies it
+            if (root.showOilPress || root.peakAtOilPress || root.tireAtOilPress || root.selfTest) box(ctx, 12,  96, 176, 104);   // side boxes (hidden when
+            if (root.showOilTemp  || root.peakAtOilTemp || root.tireAtOilTemp || root.selfTest) box(ctx, 12, 214, 176, 104);   // their unit is OFF); a slot
+            if (root.showAfr      || root.peakAtAfr || root.tireAtAfr || root.selfTest) box(ctx, 612, 96, 176, 104);   // also keeps its box when the
+            if (root.showCoolant  || root.peakAtCoolant || root.tireAtCoolant || root.selfTest) box(ctx, 612, 214, 176, 104);  // PEAK card occupies it
         }
 
         function drawTachStatic(ctx) {
@@ -814,7 +875,7 @@ Item {
             delegate: Item {
                 id: cell
                 x: modelData.bx; y: modelData.by; width: 176; height: 104
-                visible: root.selfTest || (root.gaugeShown(modelData.kind) && !root.peakOccupies(modelData.kind))
+                visible: root.selfTest || (root.gaugeShown(modelData.kind) && !root.peakOccupies(modelData.kind) && !root.tireOccupies(modelData.kind))
                 property bool   isRight: modelData.bx > 400
                 property bool   warn:    root.gaugeWarn(modelData.kind)
                 // engine-damage criticals flash (low oil pressure / coolant overtemp)
@@ -861,7 +922,7 @@ Item {
         Item {
             id: peakCard
             x: root.peakX; y: root.peakY; width: 176; height: 104
-            visible: root.showPeak && !root.selfTest    // self-test runs the gauge sweep in this slot; PEAK takes over after
+            visible: root.showPeak && !root.peakBlockedByTires && !root.selfTest    // self-test runs the gauge sweep in this slot; PEAK takes over after
             Text {                                   // label (matches the gauge-box labels)
                 text: "PEAK"; color: root.accent
                 font.family: root.menuFont; font.bold: true; font.pixelSize: 14
@@ -886,6 +947,89 @@ Item {
                             horizontalAlignment: Text.AlignRight; width: 84
                             fontSizeMode: Text.HorizontalFit; minimumPixelSize: 9
                         }
+                    }
+                }
+            }
+        }
+
+        // ===== TIRES card (TPMS) — takes a corner slot like the PEAK card =====
+        // Top-down car, a tire at each corner, pressure + temp beside it. Tire colour
+        // by temperature: accent cold, green in the window, orange hot (dimmed while
+        // last-known); grey = sensor not heard, flashing red = pressure alarm, yellow
+        // edge = sensor battery low. Car outline flashes amber on the IC7 TPMS warning.
+        Item {
+            id: tireCard
+            x: root.tireX; y: root.tireY; width: 176; height: 104
+            visible: root.showTires && !root.selfTest
+            Text {
+                text: "TIRES"; color: root.accent
+                font.family: root.menuFont; font.bold: true; font.pixelSize: 14
+                x: 16; y: 13
+            }
+            Text {
+                text: root.tirePressUnits === 1 ? "BAR" : "PSI"; color: "#9fb2d0"
+                font.family: root.menuFont; font.bold: true; font.pixelSize: 12
+                x: parent.width - 16 - width; y: 14
+            }
+            Rectangle {   // car body
+                id: tireCar
+                x: 75; y: 34; width: 26; height: 62; radius: 9
+                color: "#0a1326"
+                border.color: (root.tpmsLive && root.tp.warning && root.blinkOn) ? "#ffaa00" : "#2a3a58"
+                border.width: 1.5
+                Rectangle { x: 5; y: 12; width: 16; height: 9; radius: 2; color: "#1a2a46" }   // windscreen
+                Rectangle { x: 5; y: 46; width: 16; height: 6; radius: 2; color: "#141f36" }   // rear screen
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter; y: 24
+                    visible: !root.tpmsLive
+                    text: "NO\nTPMS"; horizontalAlignment: Text.AlignHCenter; lineHeight: 0.85
+                    color: "#566581"; font.family: root.menuFont; font.bold: true; font.pixelSize: 7
+                }
+            }
+            Repeater {
+                model: 4
+                Item {
+                    readonly property bool isRight: index % 2 === 1
+                    readonly property bool isRear:  index >= 2
+                    readonly property int  st:  root.tireArr("statuses", index, 0)
+                    readonly property bool alarm: root.tpmsLive && root.tireArr("alarms", index, 0) > 0
+                    readonly property bool lowBatt: root.tpmsLive && root.tireArr("lowBatteries", index, false) === true
+                    readonly property bool hasP: root.tpmsLive && root.tireArr("pressures", index, -1) >= 0
+                    readonly property int  band: hasP ? root.tireTempBand(index) : 0
+                    readonly property color tempCol: band < 0 ? root.accent : (band > 0 ? root.tireColHot : root.tireColOk)
+                    readonly property color stateCol:
+                        !root.tpmsLive ? "#1a2336"
+                        : alarm        ? "#ff3344"
+                        : st === 3     ? "#4a5a6c"
+                        : !hasP        ? "#1a2336"
+                        :                tempCol
+                    readonly property color textCol:
+                        alarm ? "#ff5050" : (st === 3 ? "#5f7389" : (st === 1 ? "#9fb2d0" : "#ffffff"))
+                    Rectangle {   // tire
+                        x: parent.isRight ? 99 : 69
+                        y: parent.isRear ? 72 : 39
+                        width: 8; height: 19; radius: 2
+                        color: parent.stateCol
+                        border.color: parent.lowBatt ? "#ffcc00" : "transparent"
+                        border.width: parent.lowBatt ? 1.5 : 0
+                        opacity: (parent.alarm && !root.blinkOn) ? 0.35 : ((parent.st === 1 && !parent.alarm) ? 0.55 : 1.0)
+                    }
+                    Text {   // pressure
+                        x: parent.isRight ? 112 : 6; width: 56
+                        y: parent.isRear ? 66 : 32
+                        horizontalAlignment: parent.isRight ? Text.AlignLeft : Text.AlignRight
+                        text: root.tirePressText(index)
+                        color: parent.hasP ? parent.textCol : "#566581"
+                        font.family: root.menuFont; font.bold: true; font.pixelSize: 17
+                    }
+                    Text {   // temperature
+                        x: parent.isRight ? 112 : 6; width: 56
+                        y: parent.isRear ? 85 : 51
+                        horizontalAlignment: parent.isRight ? Text.AlignLeft : Text.AlignRight
+                        text: root.tireTempText(index)
+                        color: parent.alarm ? "#ff7777" : (parent.st === 3 ? "#5f7389"
+                               : (parent.band < 0 ? root.accent : (parent.band > 0 ? "#ffaa44" : "#9fb2d0")))
+                        font.family: root.menuFont; font.bold: true; font.pixelSize: 11
                     }
                 }
             }
@@ -1286,6 +1430,9 @@ Item {
         root.peakShowAfr=pI(g("peakShowAfr"),root.peakShowAfr?1:0)!==0; root.peakShowOilTemp=pI(g("peakShowOilTemp"),root.peakShowOilTemp?1:0)!==0;
         root.peakShowOilPress=pI(g("peakShowOilPress"),root.peakShowOilPress?1:0)!==0; root.peakShowCoolant=pI(g("peakShowCoolant"),root.peakShowCoolant?1:0)!==0;
         root.showModeButtons=pI(g("showModeButtons"),root.showModeButtons?1:0)!==0; root.vShift=pI(g("vShift"),root.vShift);
+        root.tireShow=clamp(pI(g("tireShow"),root.tireShow),0,2); root.tirePosition=clamp(pI(g("tirePosition"),root.tirePosition),1,4);
+        root.tirePressUnits=pI(g("tirePressUnits"),root.tirePressUnits)===1?1:0; root.tireTempUnits=pI(g("tireTempUnits"),root.tireTempUnits)===1?1:0;
+        root.tireTempCold=clamp(pI(g("tireTempCold"),root.tireTempCold),0,80); root.tireTempHot=clamp(pI(g("tireTempHot"),root.tireTempHot),root.tireTempCold+5,150);
         return true;
     }
     function saveConfig() {
@@ -1307,6 +1454,9 @@ Item {
             a.push("peakShowAfr=" + (root.peakShowAfr ? 1 : 0)); a.push("peakShowOilTemp=" + (root.peakShowOilTemp ? 1 : 0));
             a.push("peakShowOilPress=" + (root.peakShowOilPress ? 1 : 0)); a.push("peakShowCoolant=" + (root.peakShowCoolant ? 1 : 0));
             a.push("showModeButtons=" + (root.showModeButtons ? 1 : 0)); a.push("vShift=" + root.vShift);
+            a.push("tireShow=" + root.tireShow); a.push("tirePosition=" + root.tirePosition);
+            a.push("tirePressUnits=" + root.tirePressUnits); a.push("tireTempUnits=" + root.tireTempUnits);
+            a.push("tireTempCold=" + root.tireTempCold); a.push("tireTempHot=" + root.tireTempHot);
             cfg.open(); cfg.writetoopenfile(a.join("\n") + "\n"); cfg.close();
         } catch (e) { console.log("GTDash: could not write config (" + e + ")"); }
     }
@@ -1385,6 +1535,12 @@ Item {
         { k: "pkopr",  label: "PEAK: OIL PRESS" },
         { k: "pkcol",  label: "PEAK: COOLANT" },
         { k: "pkrst",  label: "RESET PEAKS" },
+        { k: "tron",   label: "TIRES" },
+        { k: "trpos",  label: "TIRE POSITION" },
+        { k: "trpu",   label: "TIRE PRESS UNIT" },
+        { k: "trtu",   label: "TIRE TEMP UNIT" },
+        { k: "trcold", label: "TIRE TEMP COLD" },
+        { k: "trhot",  label: "TIRE TEMP HOT" },
         { k: "htn",    label: "HIDE TACH NUMS" },
         { k: "hsl",    label: "HIDE SHIFT LIGHTS" },
         { k: "mbtn",   label: "MODE BUTTONS" },
@@ -1398,7 +1554,7 @@ Item {
     // without changing the model identity (which would reset the selector to top)
     function rowHidden(k) { return !showPeakGauge && peakItemKeys.indexOf(k) !== -1; }
     // toggles + exit aren't hold-to-ramp; everything else is.
-    readonly property var noRamp: ["speed", "dist", "cun", "otun", "opun", "asrc", "swap", "pkon", "pkpos", "pkrpm", "pkspd", "pkafr", "pkotm", "pkopr", "pkcol", "pkrst", "htn", "hsl", "mbtn", "exit"]
+    readonly property var noRamp: ["speed", "dist", "cun", "otun", "opun", "asrc", "swap", "pkon", "pkpos", "pkrpm", "pkspd", "pkafr", "pkotm", "pkopr", "pkcol", "pkrst", "tron", "trpos", "trpu", "trtu", "htn", "hsl", "mbtn", "exit"]
     function isRampable(k) { return noRamp.indexOf(k) === -1; }
     function helpText(k) {
         switch (k) {
@@ -1436,6 +1592,12 @@ Item {
             return "Include this reading on the PEAK card.";
         case "pkrst": return "Clear the stored session peaks.";
         case "vshift": return "Move the whole dash up / down for your seating height.";
+        case "tron":   return "Tire pressure / temp card. AUTO shows it only when TPMS data is available (IC7 6.03+, receiver set in the IC7 TPMS settings).";
+        case "trpos":  return "Which corner the TIRES card sits in (it replaces that gauge).";
+        case "trpu":   return "Tire pressure units (PSI or BAR).";
+        case "trtu":   return "Tire temperature units.";
+        case "trcold": return "Tires show the accent colour (cold) below this, GREEN between cold and hot.";
+        case "trhot":  return "Tires show ORANGE (hot) above this. Pressure alarms still flash RED.";
         case "exit": return "Save all settings and close the menu.";
         }
         return "";
@@ -1465,7 +1627,13 @@ Item {
         case "otlo":   root.oilTempLow   = clamp(root.oilTempLow  + dir * (root.oilTempUnits === 1 ? 5/9 : 1), 0, 250); break;
         case "otun":   root.oilTempUnits = ((root.oilTempUnits + dir) % 3 + 3) % 3; break;
         case "pkon":   root.showPeakGauge = !root.showPeakGauge; break;
-        case "pkpos":  root.peakGaugePosition = ((root.peakGaugePosition - 1 + dir) % 4 + 4) % 4 + 1; break;
+        case "pkpos":  root.peakGaugePosition = nextSlot(root.peakGaugePosition, dir, root.showTires ? root.tirePosition : 0); break;
+        case "tron":   root.tireShow = ((root.tireShow + dir) % 3 + 3) % 3; break;
+        case "trpos":  root.tirePosition = nextSlot(root.tirePosition, dir, root.showPeak ? root.peakGaugePosition : 0); break;
+        case "trpu":   root.tirePressUnits = 1 - root.tirePressUnits; break;
+        case "trtu":   root.tireTempUnits  = 1 - root.tireTempUnits;  break;
+        case "trcold": root.tireTempCold = clamp(root.tireTempCold + dir, 0, Math.min(80, root.tireTempHot - 5)); break;
+        case "trhot":  root.tireTempHot  = clamp(root.tireTempHot  + dir, root.tireTempCold + 5, 150); break;
         case "pkrpm":  root.peakShowRpm      = !root.peakShowRpm;      break;
         case "pkspd":  root.peakShowSpeed    = !root.peakShowSpeed;    break;
         case "pkafr":  root.peakShowAfr      = !root.peakShowAfr;      break;
@@ -1535,6 +1703,12 @@ Item {
         case "hsl":    return root.hideShiftLights ? "TRUE" : "FALSE";
         case "mbtn":   return root.showModeButtons ? "TRUE" : "FALSE";
         case "vshift": return (root.vShift > 0 ? "+" : "") + root.vShift + " px";
+        case "tron":   return root.tireShow === 0 ? "OFF" : (root.tireShow === 1 ? "ON" : "AUTO");
+        case "trpos":  return root.tirePosition === 1 ? "1 TL" : root.tirePosition === 2 ? "2 TR" : root.tirePosition === 3 ? "3 BL" : "4 BR";
+        case "trpu":   return root.tirePressUnits === 1 ? "BAR" : "PSI";
+        case "trtu":   return root.tireTempUnits === 1 ? "\u00B0F" : "\u00B0C";
+        case "trcold": return root.fmtTireTemp(root.tireTempCold);
+        case "trhot":  return root.fmtTireTemp(root.tireTempHot);
         case "exit":   return "SAVE";
         }
         return "";
