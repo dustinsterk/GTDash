@@ -25,8 +25,10 @@
 **                    (temp warn), FUEL LOW (low-fuel warn), NIGHTLIGHT, the
 **                    OIL TEMP / OIL PRESS / AFR high-low-unit triplets (each
 **                    drives a side bar-gauge), and BATTERY HIGH/LOW (drive
-**                    the battery-voltage readout's level + warning).
-**    stored only   : COOLANT LOW, FUEL HIGH, FUEL DAMP.
+**                    the battery-voltage readout's level + warning), COOLANT LOW
+**                    (bottom of the coolant bar), FUEL HIGH (sender reading
+**                    shown as 100%), FUEL DAMP (fuel filter), and the TIRES
+**                    card settings (TPMS, IC7 firmware 6.03+).
 **
 **  Bottom row also has a RACE button (inputsdata 0x800000), a SPORT button
 **  (0x1000000), and a battery-voltage readout (batteryvoltagedata).
@@ -114,7 +116,10 @@ Item {
     onSpeedChanged:     if (speed     > peakSpeed)   peakSpeed   = speed
     onOiltempChanged:   if (oiltemp   > peakOilTemp) peakOilTemp = oiltemp
     onWatertempChanged: if (watertemp > peakCoolant) peakCoolant = watertemp
-    onAfrChanged:       { if (afr > peakAfrMax) peakAfrMax = afr;
+    // AFR / oil-pressure peaks only count with the engine running: a stopped engine
+    // reports 0 from both sensors, which would pin the session lows at 0
+    onAfrChanged:       { if (rpm <= 500 || afr <= 0) return;
+                          if (afr > peakAfrMax) peakAfrMax = afr;
                           if (afr < peakAfrMin) peakAfrMin = afr; }
     function resetPeaks() {
         peakRpm = 0; peakSpeed = 0;
@@ -125,7 +130,9 @@ Item {
     }
     property int  gearpos:   d ? d.geardata         : 0
     property real watertemp: d ? d.watertempdata    : 0      // °C
-    property real fuel:      d ? d.fueldata         : 0      // 0..100 %
+    property real fuelRaw:   d ? d.fueldata         : 0      // sender 0..100 %
+    // FUEL HIGH = the sender reading for a full tank, so that reading shows 100%
+    property real fuel:      Math.max(0, Math.min(100, fuelRaw * 100 / Math.max(1, fuelHigh)))
     property real odometer:  d ? (d.odometer0data    / 10) : 0   // km
     property real tripmeter: d ? (d.tripmileage0data / 10) : 0   // km (real so TRIP shows a decimal)
     property int  inputs:    d ? d.inputsdata       : 0
@@ -215,7 +222,7 @@ Item {
     Behavior on oilPressShown { SmoothedAnimation { velocity: 60 } }   // ~PSI/sec
     onOilpressChanged: { oilPressShown = oilpress;
                          if (oilpress > peakOilPressMax) peakOilPressMax = oilpress;
-                         if (oilpress < peakOilPressMin) peakOilPressMin = oilpress; }
+                         if (rpm > 500 && oilpress < peakOilPressMin) peakOilPressMin = oilpress; }   // engine running only
     property real afr:       d ? (d.o2data * 14.7)  : 0      // native lambda -> AFR (canonical, x14.7)
     property real battery:   d ? d.batteryvoltagedata : 0    // volts
     property real batteryShown: 0   // debounced volts actually shown (see battery throttle timer)
@@ -241,7 +248,7 @@ Item {
     // --- bar-gauge ranges ---
     property real coolantHigh:   110   // °C (canonical) — coolant turns red at/above
     property real coolantLow:    60    // °C (canonical)
-    property int  fuelHigh:      90
+    property int  fuelHigh:      100   // sender % that reads as a full tank (100 = no scaling)
     property int  fuelLow:       15    // % — fuel bar turns red below this
     property int  fuelDamp:      3
     property real oilTempHigh:   130   // °C (canonical)
@@ -282,7 +289,7 @@ Item {
         var a = [];
         var rpmRow = { label: "RPM", text: String(Math.round(peakRpm)) };
         var spdRow = { label: (speedunits === 0 ? "KM/H" : "MPH"),
-                       text: String(Math.round(speedunits === 0 ? peakSpeed : peakSpeed / 1.609)) };
+                       text: String(Math.round(speedunits === 0 ? peakSpeed : peakSpeed * 0.621371)) };
         if (placementSwap) { if (peakShowSpeed) a.push(spdRow); if (peakShowRpm) a.push(rpmRow); }
         else               { if (peakShowRpm) a.push(rpmRow); if (peakShowSpeed) a.push(spdRow); }
         if (peakShowAfr)      a.push({ label: (afrSource === 1 ? "\u03BB" : "AFR"),
@@ -309,6 +316,7 @@ Item {
     }
     function peakFmtPressRange(lo, hi) {
         if (hi <= -1e8) return "--";
+        if (lo >= 1e8) return (oilPressUnits === 0 ? String(Math.round(hi)) + " PSI" : (hi / 14.5038).toFixed(1) + " BAR");
         if (oilPressUnits === 0) return String(Math.round(lo)) + "\u2013" + String(Math.round(hi)) + " PSI";
         return (lo / 14.5038).toFixed(1) + "\u2013" + (hi / 14.5038).toFixed(1) + " BAR";
     }
@@ -544,7 +552,7 @@ Item {
     property bool hideShiftLights: false
     property bool showModeButtons: false   // RACE/SPORT buttons hidden unless enabled (some models lack them)
     property int  vShift: 0                 // V-SHIFT: move whole dash up/down (tall-driver aid), +/-40px
-    property int  speedShown: (speedunits === 0) ? speed : Math.round(speed / 1.609)
+    property int  speedShown: (speedunits === 0) ? speed : Math.round(speed * 0.621371)   // same factor as ODO/TRIP
     property string gearLabel: {
         if ((root.inputs & 0x4000000) !== 0) return "R";   // reverse bit forces "R"
         switch (gearpos) {
@@ -1470,6 +1478,8 @@ Item {
         resolveCfgPath();        // pick /opt/Garw_IC7 vs /opt/IC7 (whichever exists on this unit)
         if (!loadConfig())
             saveConfig();
+        root.fuelHigh   = clamp(root.fuelHigh, 50, 100);                  // old configs may hold 0
+        root.rpmredline = clamp(root.rpmredline, 2000, root.rpmmax - 100);  // keep SHIFT under the LIMIT
         fuelDisplay = fuel;   // start the damped bar at the live level (no boot sweep)
         fuelFiltered = fuel;   // seed the trimmed-mean filter
         oilPressShown = oilpress;   // start oil pressure at live (boot self-test owns the boot sweep)
@@ -1567,7 +1577,7 @@ Item {
         case "chi": return "Coolant warns above this temperature.";
         case "clo": return "Coolant shown cold below this temperature.";
         case "cun": return "Coolant temperature units.";
-        case "fhi": return "Fuel sender reading for a full tank.";
+        case "fhi": return "Fuel sender reading for a full tank (shown as 100%). 100 = no scaling.";
         case "flo": return "Low-fuel warning below this.";
         case "fdmp": return "Smooths the fuel reading.";
         case "othi": return "Oil-temperature warning above this.";
@@ -1610,7 +1620,8 @@ Item {
         var k = items[sel].k;
         switch (k) {
         case "shift":  root.rpmredline   = clamp(root.rpmredline + dir * 100, 2000, root.rpmmax - 100); break;
-        case "limit":  root.rpmmax       = clamp(root.rpmmax     + dir * 100, 4000, 12000); break;
+        case "limit":  root.rpmmax       = clamp(root.rpmmax     + dir * 100, 4000, 12000);
+                       if (root.rpmredline > root.rpmmax - 100) root.rpmredline = root.rpmmax - 100; break;
         case "rdamp":  root.rpmDamp      = clamp(root.rpmDamp    + dir,        1,    10);    break;
         case "red":    root.red          = clamp(root.red        + dir * 5,    0,    255);   break;
         case "green":  root.green        = clamp(root.green      + dir * 5,    0,    255);   break;
@@ -1620,7 +1631,7 @@ Item {
         case "chi":    root.coolantHigh  = clamp(root.coolantHigh + dir * (root.tempunits === 1 ? 5/9 : 1), 60, 150);  break;
         case "clo":    root.coolantLow   = clamp(root.coolantLow  + dir * (root.tempunits === 1 ? 5/9 : 1), 0,  140);  break;
         case "cun":    root.tempunits    = ((root.tempunits + dir) % 3 + 3) % 3;    break;
-        case "fhi":    root.fuelHigh     = clamp(root.fuelHigh + dir, 0, 100); break;
+        case "fhi":    root.fuelHigh     = clamp(root.fuelHigh + dir, 50, 100); break;
         case "flo":    root.fuelLow      = clamp(root.fuelLow  + dir, 0, 100); break;
         case "fdmp":   root.fuelDamp     = clamp(root.fuelDamp + dir, 0, 9);   break;
         case "othi":   root.oilTempHigh  = clamp(root.oilTempHigh + dir * (root.oilTempUnits === 1 ? 5/9 : 1), 0, 250); break;
