@@ -1064,17 +1064,18 @@ Item {
             readonly property real realLvl: Math.max(0, Math.min(1, (root.batteryShown - root.batteryLow)
                                  / Math.max(0.1, root.batteryHigh - root.batteryLow)))
             property real  lvl:  root.selfTest ? (root.sweepFrac * (1 - root.settle) + realLvl * root.settle) : realLvl
-            Rectangle { x: 18; y: 378; width: 30; height: 20; color: "transparent"
+            // 16 px tall, left edge on the side cards' outer edge (x 12)
+            Rectangle { x: 12; y: 380; width: 24; height: 16; color: "transparent"
                         border.color: bat.col; border.width: 2 }           // body
-            Rectangle { x: 48; y: 384; width: 3;  height: 8;  color: bat.col }   // nub
-            Rectangle { x: 20; y: 380; width: 26 * bat.lvl; height: 16; color: bat.col }  // level
+            Rectangle { x: 36; y: 385; width: 3;  height: 6;  color: bat.col }   // nub
+            Rectangle { x: 14; y: 382; width: 20 * bat.lvl; height: 12; color: bat.col }  // level
             Text {   // "13.8V" (italic, canvas middle-baseline at 62,387)
                 id: vText
                 text: root.batteryShown.toFixed(1) + "V"
                 color: bat.warn ? "#ff7777" : "#ffffff"
-                // sized to the battery icon (20 px tall) and centred on it
-                font.family: root.menuFont; font.bold: true; font.italic: true; font.pixelSize: 26
-                x: 62; y: 388 - height / 2 + 1
+                // sized to the battery icon (16 px tall) and centred on it
+                font.family: root.menuFont; font.bold: true; font.italic: true; font.pixelSize: 22
+                x: 50; y: 388 - height / 2 + 1
             }
             Image {   // SERVICE wrench, right of the voltage. Hidden (not dimmed)
                       // unless the SERVICE bit (0x400000) is tripped.
@@ -1089,28 +1090,31 @@ Item {
         }
 
         // ===== fuel bar (bottom bar, right): 12 segments =====
-        Rectangle { x: 662; y: 378; width: 170; height: 20; color: "#1a2336" }   // track bg
+        // 16 px tall like the battery icon; right edge on the side cards' outer edge (x 788)
+        Rectangle { x: 622; y: 380; width: 166; height: 16; color: "#1a2336" }   // track bg
         Repeater {
             model: 12
             delegate: Rectangle {
-                x: 664 + index * 14; y: 380; width: 11; height: 16
+                x: 622 + index * 14; y: 380; width: 12; height: 16      // same 16 px as the battery icon
                 color: (index < Math.round(root.fuelBarFrac * 12))
                        ? ((!root.selfTest && root.fuelLevel < root.fuelLow) ? "#ff4444" : "#35d84a")
                        : "#26314a"
             }
         }
 
-        // ===== odo / trip: lower-right normally; when the mode buttons are
-        //       hidden, move up into the freed button space (right-aligned) =====
+        // ===== odo (lower-left) / trip (lower-right), always level; the
+        //       RACE/SPORT buttons, when shown, sit above the fuel bar =====
         Text {
             text: "ODO " + Math.floor(root.odometer * root.distFactor) + root.distUnit
             color: "#c9d6ee"; font.family: root.menuFont; font.bold: true; font.pixelSize: 13
-            x: 760 - width; y: (root.showModeButtons ? 457 : 424) - height / 2 - 1
+            // ODO lower-left, level with TRIP (the left side has no mode buttons,
+            // so it stays at this height and clears the ECU status line below)
+            x: 12; y: 438 - height / 2 - 1
         }
         Text {
             text: "TRIP " + (Math.floor(root.tripmeter * root.distFactor * 10) / 10).toFixed(1) + root.distUnit
             color: "#c9d6ee"; font.family: root.menuFont; font.bold: true; font.pixelSize: 13
-            x: 760 - width; y: (root.showModeButtons ? 471 : 438) - height / 2 - 1
+            x: 788 - width; y: 438 - height / 2 - 1
         }
     }
 
@@ -1136,13 +1140,14 @@ Item {
               // (fuel_level_warning.png) once the level drops below FUEL LOW
         source: root.fuelLevel < root.fuelLow ? "assets/fuel_level_warning.png"
                                               : "assets/fuel.png"
-        x: 620; y: 366 + 22 - height/2; height: 20
+        height: 19                                   // glyph 16 px, matching the battery icon
+        x: 622 - 11 - width; y: 388 - height/2       // same 11 px gap as battery -> voltage
         fillMode: Image.PreserveAspectFit; smooth: true
         opacity: root.fuelLevel < root.fuelLow ? 1.0 : 0.85
     }
 
-    Row {   // telltale row
-        x: 28; y: 417; spacing: 12
+    Row {   // telltale row, centred across the dash
+        x: Math.round((800 - width) / 2); y: 417; spacing: 10   // 10 px keeps the row clear of ODO/TRIP
         Repeater {
             model: [
                 { src: "high_beam",            bit: 0x10 },
@@ -1290,8 +1295,8 @@ Item {
         }
     }
 
-    Rectangle {   // RACE MODE button
-        x: 636; y: 414; width: 72; height: 32; radius: 5
+    Rectangle {   // RACE MODE button (above the fuel bar, under the lower-right card)
+        x: 625; y: 328; width: 72; height: 28; radius: 5   // pair centred under the 176 px card
         visible: root.showModeButtons
         color: root.tRace ? "#2a1414" : "#161b28"
         border.color: root.tRace ? "#ff5555" : "#2a3550"; border.width: 1
@@ -1305,7 +1310,7 @@ Item {
     }
 
     Rectangle {   // SPORT MODE button (inputsdata 0x1000000)
-        x: 714; y: 414; width: 72; height: 32; radius: 5
+        x: 703; y: 328; width: 72; height: 28; radius: 5
         visible: root.showModeButtons
         color: root.tSport ? "#2a2410" : "#161b28"
         border.color: root.tSport ? "#ffb02f" : "#2a3550"; border.width: 1
