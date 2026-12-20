@@ -688,7 +688,7 @@ Item {
         function drawTachNumbers(ctx) {
             if (root.hideTachNums) return;
             ctx.font = "bold 23px " + root.ff; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-            var rLbl = gaugeR - 58;
+            var rLbl = gaugeR - 70;   // pulled in so the numbers clear the major tick lines
             for (var n = 0; n * 1000 <= root.rpmmax; n++) {
                 var an = ang(n * 1000);
                 ctx.fillStyle = (n * 1000 >= root.rpmredline) ? "#ff6a6a" : "#e9eefb";
@@ -1072,8 +1072,9 @@ Item {
                 id: vText
                 text: root.batteryShown.toFixed(1) + "V"
                 color: bat.warn ? "#ff7777" : "#ffffff"
-                font.family: root.menuFont; font.bold: true; font.italic: true; font.pixelSize: 28
-                x: 62; y: 387 - height / 2 - 3
+                // sized to the battery icon (20 px tall) and centred on it
+                font.family: root.menuFont; font.bold: true; font.italic: true; font.pixelSize: 26
+                x: 62; y: 388 - height / 2 + 1
             }
             Image {   // SERVICE wrench, right of the voltage. Hidden (not dimmed)
                       // unless the SERVICE bit (0x400000) is tripped.
