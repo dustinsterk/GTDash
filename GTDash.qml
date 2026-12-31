@@ -254,8 +254,21 @@ Item {
     property int  fuelHigh:      100   // sender % that reads as a full tank (100 = no scaling)
     property int  fuelLow:       15    // % — fuel bar turns red below this
     property int  fuelDamp:      3
+    // TEMP INPUT: what is wired to the IC7 oil-temp channel. Each choice keeps its
+    // own limits: oilTempHigh/Low are the live pair, altTempHigh/Low the other one's.
+    property int  tempInput:     1     // 0 = IAT, 1 = OIL TEMP
     property real oilTempHigh:   130   // °C (canonical)
     property real oilTempLow:    80    // °C (canonical)
+    property real altTempHigh:   75    // °C (canonical)
+    property real altTempLow:    10    // °C (canonical)
+    readonly property bool   isOil:    tempInput === 1
+    readonly property string tempName: isOil ? "OIL TEMP" : "IAT"
+    function toggleTempInput() {
+        var h = oilTempHigh, l = oilTempLow;
+        oilTempHigh = altTempHigh; oilTempLow = altTempLow;
+        altTempHigh = h; altTempLow = l;
+        tempInput = isOil ? 0 : 1;
+    }
     property int  oilTempUnits:  0     // 0 = °C, 1 = °F, 2 = OFF (blank)
     property real oilPressHigh:  90    // PSI (canonical)
     property real oilPressLow:   15    // PSI (canonical)
@@ -298,7 +311,7 @@ Item {
         else               { if (peakShowRpm) a.push(rpmRow); if (peakShowSpeed) a.push(spdRow); }
         if (peakShowAfr)      a.push({ label: (afrSource === 1 ? "\u03BB" : "AFR"),
                                        text: peakFmtAfr(peakAfrMin) + "\u2013" + peakFmtAfr(peakAfrMax) });
-        if (peakShowOilTemp)  a.push({ label: "OIL T", text: peakFmtTemp(peakOilTemp, oilTempUnits) });
+        if (peakShowOilTemp)  a.push({ label: (isOil ? "OIL T" : "IAT"), text: peakFmtTemp(peakOilTemp, oilTempUnits) });
         if (peakShowOilPress) a.push({ label: "OIL P", text: peakFmtPressRange(peakOilPressMin, peakOilPressMax) });
         if (peakShowCoolant)  a.push({ label: "COOL",  text: peakFmtTemp(peakCoolant, tempunits) });
         return a;
@@ -574,7 +587,7 @@ Item {
              : k === "afr"     ? showAfr     : showCoolant;
     }
     function gaugeLabel(k) {
-        return k === "oiltemp" ? "OIL TEMP" : k === "oilpress" ? "OIL PRESS"
+        return k === "oiltemp" ? tempName : k === "oilpress" ? "OIL PRESS"
              : k === "afr"     ? "AFR"      : "COOLANT";
     }
     function gaugeWarn(k) {
@@ -1451,6 +1464,7 @@ Item {
         root.coolantHigh=pF(g("coolantHigh"),root.coolantHigh); root.coolantLow=pF(g("coolantLow"),root.coolantLow); root.tempunits=pI(g("tempunits"),root.tempunits);
         root.fuelHigh=pI(g("fuelHigh"),root.fuelHigh); root.fuelLow=pI(g("fuelLow"),root.fuelLow); root.fuelDamp=pI(g("fuelDamp"),root.fuelDamp);
         root.oilTempHigh=pF(g("oilTempHigh"),root.oilTempHigh); root.oilTempLow=pF(g("oilTempLow"),root.oilTempLow); root.oilTempUnits=pI(g("oilTempUnits"),root.oilTempUnits);
+        root.tempInput=pI(g("tempInput"),root.tempInput)===1?1:0; root.altTempHigh=pF(g("altTempHigh"),root.altTempHigh); root.altTempLow=pF(g("altTempLow"),root.altTempLow);
         root.oilPressHigh=pF(g("oilPressHigh"),root.oilPressHigh); root.oilPressLow=pF(g("oilPressLow"),root.oilPressLow); root.oilPressUnits=pI(g("oilPressUnits"),root.oilPressUnits);
         root.batteryHigh=pF(g("batteryHigh"),root.batteryHigh); root.batteryLow=pF(g("batteryLow"),root.batteryLow);
         root.batteryOffset=Math.round(clamp(pF(g("batteryOffset"),root.batteryOffset),-2,2)*10)/10;
@@ -1476,6 +1490,7 @@ Item {
             a.push("coolantHigh=" + root.coolantHigh.toFixed(1)); a.push("coolantLow=" + root.coolantLow.toFixed(1)); a.push("tempunits=" + root.tempunits);
             a.push("fuelHigh=" + root.fuelHigh); a.push("fuelLow=" + root.fuelLow); a.push("fuelDamp=" + root.fuelDamp);
             a.push("oilTempHigh=" + root.oilTempHigh.toFixed(1)); a.push("oilTempLow=" + root.oilTempLow.toFixed(1)); a.push("oilTempUnits=" + root.oilTempUnits);
+            a.push("tempInput=" + root.tempInput); a.push("altTempHigh=" + root.altTempHigh.toFixed(1)); a.push("altTempLow=" + root.altTempLow.toFixed(1));
             a.push("oilPressHigh=" + root.oilPressHigh.toFixed(1)); a.push("oilPressLow=" + root.oilPressLow.toFixed(1)); a.push("oilPressUnits=" + root.oilPressUnits);
             a.push("batteryHigh=" + root.batteryHigh.toFixed(1)); a.push("batteryLow=" + root.batteryLow.toFixed(1));
             a.push("batteryOffset=" + root.batteryOffset.toFixed(1));
@@ -1548,9 +1563,10 @@ Item {
         { k: "fhi",    label: "FUEL HIGH" },
         { k: "flo",    label: "FUEL LOW" },
         { k: "fdmp",   label: "FUEL DAMP" },
-        { k: "othi",   label: "OIL TEMP HIGH" },
-        { k: "otlo",   label: "OIL TEMP LOW" },
-        { k: "otun",   label: "OIL TEMP UNIT" },
+        { k: "otin",   label: "TEMP INPUT" },
+        { k: "othi",   label: "HIGH" },       // these three are named after TEMP INPUT, see rowLabel()
+        { k: "otlo",   label: "LOW" },
+        { k: "otun",   label: "UNIT" },
         { k: "ophi",   label: "OIL PRESS HIGH" },
         { k: "oplo",   label: "OIL PRESS LOW" },
         { k: "opun",   label: "OIL PRESS UNIT" },
@@ -1567,7 +1583,7 @@ Item {
         { k: "pkrpm",  label: "PEAK: RPM" },
         { k: "pkspd",  label: "PEAK: SPEED" },
         { k: "pkafr",  label: "PEAK: AFR" },
-        { k: "pkotm",  label: "PEAK: OIL TEMP" },
+        { k: "pkotm",  label: "PEAK: " },
         { k: "pkopr",  label: "PEAK: OIL PRESS" },
         { k: "pkcol",  label: "PEAK: COOLANT" },
         { k: "pkrst",  label: "RESET PEAKS" },
@@ -1590,7 +1606,13 @@ Item {
     // without changing the model identity (which would reset the selector to top)
     function rowHidden(k) { return !showPeakGauge && peakItemKeys.indexOf(k) !== -1; }
     // toggles + exit aren't hold-to-ramp; everything else is.
-    readonly property var noRamp: ["speed", "dist", "cun", "otun", "opun", "asrc", "swap", "pkon", "pkpos", "pkrpm", "pkspd", "pkafr", "pkotm", "pkopr", "pkcol", "pkrst", "tron", "trpos", "trpu", "trtu", "htn", "hsl", "mbtn", "exit"]
+    readonly property var noRamp: ["speed", "dist", "cun", "otin", "otun", "opun", "asrc", "swap", "pkon", "pkpos", "pkrpm", "pkspd", "pkafr", "pkotm", "pkopr", "pkcol", "pkrst", "tron", "trpos", "trpu", "trtu", "htn", "hsl", "mbtn", "exit"]
+    // the temp rows follow TEMP INPUT; done here, not in the model, because a new
+    // model would reset the selector to the top
+    function rowLabel(k, label) {
+        if (k === "othi" || k === "otlo" || k === "otun") return tempName + " " + label;
+        return k === "pkotm" ? label + tempName : label;
+    }
     function isRampable(k) { return noRamp.indexOf(k) === -1; }
     function helpText(k) {
         switch (k) {
@@ -1606,9 +1628,10 @@ Item {
         case "fhi": return "Fuel sender reading for a full tank (shown as 100%). 100 = no scaling.";
         case "flo": return "Low-fuel warning below this.";
         case "fdmp": return "Smooths the fuel reading.";
-        case "othi": return "Oil-temperature warning above this.";
-        case "otlo": return "Oil shown cold below this temperature.";
-        case "otun": return "Oil-temperature units (or OFF).";
+        case "otin": return "What is wired to the oil-temp input: IAT or OIL TEMP. Each keeps its own HIGH / LOW.";
+        case "othi": return (root.isOil ? "Oil temperature" : "Intake air temperature") + " warns above this.";
+        case "otlo": return (root.isOil ? "Oil" : "Intake air") + " temperature bar starts here.";
+        case "otun": return (root.isOil ? "Oil" : "Intake air") + " temperature units (or OFF).";
         case "ophi": return "Oil-pressure warning above this.";
         case "oplo": return "Low oil-pressure warning below this.";
         case "opun": return "Oil-pressure units (or OFF).";
@@ -1661,6 +1684,7 @@ Item {
         case "fhi":    root.fuelHigh     = clamp(root.fuelHigh + dir, 50, 100); break;
         case "flo":    root.fuelLow      = clamp(root.fuelLow  + dir, 0, 100); break;
         case "fdmp":   root.fuelDamp     = clamp(root.fuelDamp + dir, 0, 9);   break;
+        case "otin":   root.toggleTempInput(); break;
         case "othi":   root.oilTempHigh  = clamp(root.oilTempHigh + dir * (root.oilTempUnits === 1 ? 5/9 : 1), 0, 250); break;
         case "otlo":   root.oilTempLow   = clamp(root.oilTempLow  + dir * (root.oilTempUnits === 1 ? 5/9 : 1), 0, 250); break;
         case "otun":   root.oilTempUnits = ((root.oilTempUnits + dir) % 3 + 3) % 3; break;
@@ -1716,6 +1740,7 @@ Item {
         case "fhi":    return root.fuelHigh + "%";
         case "flo":    return root.fuelLow  + "%";
         case "fdmp":   return String(root.fuelDamp);
+        case "otin":   return root.tempName;
         case "othi":   return (root.oilTempUnits === 1 ? Math.round(root.oilTempHigh * 9/5 + 32) : Math.round(root.oilTempHigh)) + "\u00B0";
         case "otlo":   return (root.oilTempUnits === 1 ? Math.round(root.oilTempLow  * 9/5 + 32) : Math.round(root.oilTempLow))  + "\u00B0";
         case "otun":   return root.oilTempUnits === 0 ? "\u00B0C" : root.oilTempUnits === 1 ? "\u00B0F" : "OFF";
@@ -1863,7 +1888,7 @@ Item {
                     Rectangle { visible: row.current; x: 0; y: 3; width: parent.width - 30; height: menu.rowH - 6; radius: 7; color: root.accent; opacity: 0.26 }
                     Rectangle { visible: row.current; x: 0; y: 3; width: 4; height: menu.rowH - 6; color: root.accent }
                     Text {
-                        text: modelData.label
+                        text: root.rowLabel(modelData.k, modelData.label)
                         x: 20; anchors.verticalCenter: parent.verticalCenter
                         color: row.current ? "#ffffff" : "#9fb2d0"
                         font.pixelSize: 17; font.bold: true; font.family: root.menuFont
